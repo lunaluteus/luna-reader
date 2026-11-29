@@ -19,24 +19,53 @@ try {
   console.warn("PDF.js color preferences unavailable:", error);
 }
 
-// Pass files launched from Windows to the upstream viewer.
-if ("launchQueue" in window) {
-  let latestOpen = 0;
-  const ready = new Promise(resolve => {
-    document.addEventListener(
-      "webviewerloaded",
-      () => resolve(window.PDFViewerApplication),
-      { once: true }
-    );
-  }).then(async app => {
-    await app.initializedPromise;
+let latestOpen = 0;
+const viewerReady = new Promise(resolve => {
+  document.addEventListener(
+    "webviewerloaded",
+    () => resolve(window.PDFViewerApplication),
+    { once: true }
+  );
+}).then(async app => {
+  await app.initializedPromise;
+  if ("launchQueue" in window) {
     app.eventBus.on("fileinputchange", ({ source, fileInput }) => {
       // A file picked or dropped in the viewer supersedes pending system launches.
       if (source !== window && fileInput?.files?.length) latestOpen += 1;
     });
-    return app;
-  });
+  }
+  return app;
+});
 
+function openLocalFile(app, file, source) {
+  app.eventBus.dispatch("fileinputchange", {
+    source,
+    fileInput: { files: [file] },
+  });
+}
+
+// PDF.js handles drops with a PDF MIME type. Some systems omit the type.
+viewerReady.then(app => {
+  const container = app.appConfig.mainContainer;
+  container.addEventListener("dragover", event => {
+    const transfer = event.dataTransfer;
+    if (event.defaultPrevented || !transfer) return;
+    // The file name is available only on drop.
+    if (Array.from(transfer.items).some(item => item.kind === "file" && !item.type)) {
+      transfer.dropEffect = "copy";
+      event.preventDefault();
+    }
+  });
+  container.addEventListener("drop", event => {
+    const file = event.dataTransfer?.files[0];
+    if (event.defaultPrevented || !file || file.type || !/\.pdf$/i.test(file.name)) return;
+    event.preventDefault();
+    openLocalFile(app, file, container);
+  });
+});
+
+// Pass files launched from Windows to the upstream viewer.
+if ("launchQueue" in window) {
   window.launchQueue.setConsumer(async ({ files }) => {
     if (!files?.length) return;
     const launch = ++latestOpen;
@@ -50,11 +79,8 @@ if ("launchQueue" in window) {
       }
       return;
     }
-    const app = await ready;
+    const app = await viewerReady;
     if (launch !== latestOpen) return;
-    app.eventBus.dispatch("fileinputchange", {
-      source: window,
-      fileInput: { files: [file] },
-    });
+    openLocalFile(app, file, window);
   });
 }
