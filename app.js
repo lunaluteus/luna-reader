@@ -1,7 +1,13 @@
 // Configure PDF.js colors before the viewer starts.
 try {
   const key = "pdfjs.preferences";
-  const saved = JSON.parse(localStorage.getItem(key) || "{}");
+  const stored = localStorage.getItem(key);
+  let saved = {};
+  try {
+    saved = JSON.parse(stored || "{}");
+  } catch {
+    // Start with fresh preferences if the saved JSON is malformed.
+  }
   localStorage.setItem(key, JSON.stringify({
     ...saved,
     forcePageColors: true,
