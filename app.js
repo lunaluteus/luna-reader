@@ -15,31 +15,37 @@ try {
 
 // Pass files launched from Windows to the upstream viewer.
 if ("launchQueue" in window) {
+  let latestOpen = 0;
   const ready = new Promise(resolve => {
     document.addEventListener(
       "webviewerloaded",
       () => resolve(window.PDFViewerApplication),
       { once: true }
     );
+  }).then(async app => {
+    await app.initializedPromise;
+    app.eventBus.on("fileinputchange", ({ source, fileInput }) => {
+      // A file picked or dropped in the viewer supersedes pending system launches.
+      if (source !== window && fileInput?.files?.length) latestOpen += 1;
+    });
+    return app;
   });
 
-  let latestLaunch = 0;
   window.launchQueue.setConsumer(async ({ files }) => {
     if (!files?.length) return;
-    const launch = ++latestLaunch;
+    const launch = ++latestOpen;
     let file;
     try {
       file = await files[0].getFile();
     } catch (error) {
-      if (launch === latestLaunch) {
+      if (launch === latestOpen) {
         console.warn("Launched PDF is unavailable:", error);
         window.alert("Could not open the selected PDF. Check that the file is still available and try again.");
       }
       return;
     }
     const app = await ready;
-    await app.initializedPromise;
-    if (launch !== latestLaunch) return;
+    if (launch !== latestOpen) return;
     app.eventBus.dispatch("fileinputchange", {
       source: window,
       fileInput: { files: [file] },
