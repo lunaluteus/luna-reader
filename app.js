@@ -23,11 +23,23 @@ if ("launchQueue" in window) {
     );
   });
 
+  let latestLaunch = 0;
   window.launchQueue.setConsumer(async ({ files }) => {
     if (!files?.length) return;
-    const file = await files[0].getFile();
+    const launch = ++latestLaunch;
+    let file;
+    try {
+      file = await files[0].getFile();
+    } catch (error) {
+      if (launch === latestLaunch) {
+        console.warn("Launched PDF is unavailable:", error);
+        window.alert("Could not open the selected PDF. Check that the file is still available and try again.");
+      }
+      return;
+    }
     const app = await ready;
     await app.initializedPromise;
+    if (launch !== latestLaunch) return;
     app.eventBus.dispatch("fileinputchange", {
       source: window,
       fileInput: { files: [file] },
