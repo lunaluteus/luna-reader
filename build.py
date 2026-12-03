@@ -12,8 +12,9 @@ for file in ("app.js", "dark.css"):
 
 html = (web / "viewer.html").read_text()
 html, n = re.subn(
-    r'(<meta\b[^>]*http-equiv="Content-Security-Policy"[^>]*content=")default-src \x27none\x27;',
-    r"\1default-src 'none'; manifest-src 'self';",
+    r'(<meta\b[^>]*http-equiv="Content-Security-Policy"[^>]*content="default-src \x27none\x27;)'
+    r'(?: manifest-src \x27self\x27;)*',
+    r"\1 manifest-src 'self';",
     html,
     count=1,
 )
@@ -23,13 +24,19 @@ if n != 1:
 html = html.replace("<title>PDF.js viewer</title>", "<title>Luna Reader</title>")
 css_hash = sha256(Path("dark.css").read_bytes()).hexdigest()[:12]
 js_hash = sha256(Path("app.js").read_bytes()).hexdigest()[:12]
-html = html.replace(
-    "</head>",
+# Replace the previous build's tags and hashes if the viewer was already built.
+html, n = re.subn(
+    r'(?:<link rel="manifest" href="\.\./manifest\.json">\n'
+    r'<link rel="stylesheet" href="dark\.css\?v=[0-9a-f]{12}">\n'
+    r'<script src="app\.js\?v=[0-9a-f]{12}"></script>\n)*</head>',
     f'<link rel="manifest" href="../manifest.json">\n'
     f'<link rel="stylesheet" href="dark.css?v={css_hash}">\n'
     f'<script src="app.js?v={js_hash}"></script>\n</head>',
-    1,
+    html,
+    count=1,
 )
+if n != 1:
+    raise RuntimeError("PDF.js viewer head changed")
 (web / "viewer.html").write_text(html)
 
 (site / "index.html").write_text(
